@@ -30358,21 +30358,27 @@ index2._Load = function(arg)
         return v116.VoidOk
     end
 
-    local clientItemProto
-    do
-        local ok, res = pcall(require, clientItem)
-        if not ok or type(res) ~= "table" then
-            return v116.err("InputHook", "require", "Failed to require ClientItem module")
-        end
-        clientItemProto = res
-    end
-
-    local input = v102(clientItemProto, "Input")
+    -- clientItem is already the required module table.
+    -- Input lives on __index (object pattern), not as a raw field —
+    -- walk the chain instead of rawget.
+    local input = v102(clientItem, "Input")
     if input == nil then
-        local mt = getmetatable(clientItemProto)
-        local idx = mt and rawget(mt, "__index")
-        if type(idx) == "table" then
-            input = rawget(idx, "Input")
+        local cur = clientItem
+        for _ = 1, 5 do
+            local mt = getmetatable(cur)
+            if mt == nil then break end
+            local idx = rawget(mt, "__index")
+            if type(idx) == "table" then
+                input = rawget(idx, "Input")
+                if input ~= nil then break end
+                cur = idx
+            elseif type(idx) == "function" then
+                local ok, res = pcall(idx, cur, "Input")
+                if ok and res ~= nil then input = res end
+                break
+            else
+                break
+            end
         end
     end
     if input == nil then
@@ -30414,15 +30420,16 @@ index2._Load = function(arg)
         end
     end
 
-    -- bare upvalue path: RS held directly, not in a table slot
+    -- bare upvalue path: RS held directly (not nested in a table)
     for _, v120 in debug.getupvalues(input) do
-        if typeof(v120) ~= "Instance" or not v119(v120, RS) then continue end
-        local origInput = input
-        rawset(clientItemProto, "Input", function(self, p, ...)
-            return origInput(self, p, ...)
-        end)
-        arg._restore = { Tbl = clientItemProto, Index = "Input", Original = origInput }
-        return v116.VoidOk
+        if typeof(v120) == "Instance" and v119(v120, RS) then
+            local origInput = input
+            rawset(clientItem, "Input", function(self, p, ...)
+                return origInput(self, p, ...)
+            end)
+            arg._restore = { Tbl = clientItem, Index = "Input", Original = origInput }
+            return v116.VoidOk
+        end
     end
 
     return v116.err("InputHook", "upvalue_scan", "Failed to find ReplicatedStorage upvalue")
